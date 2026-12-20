@@ -1149,7 +1149,7 @@ func checkOwnPane(session, paneID string) error {
 	}
 	return fmt.Errorf("this process reports pane '%s'%s, but session '%s' has no such pane.\n"+
 		"The variable was probably inherited from another pane (for example by an agent's background session host).\n"+
-		"Start the program again from the pane you are using%s.",
+		"Start the program again from the pane you are using%s",
 		paneID, paneVarSource(), session, paneVarOverride())
 }
 
