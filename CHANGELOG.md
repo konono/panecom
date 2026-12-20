@@ -1,5 +1,14 @@
 # Changelog
 
+## [3.0.2](https://github.com/konono/panecom/compare/v3.0.1...v3.0.2) (2026-12-20)
+
+
+### Bug Fixes
+
+* drop the trailing period from the missing-pane error (ST1005) ([995d188](https://github.com/konono/panecom/commit/995d18808c76103435bbdf88a84678e558632e3e))
+* refuse to register or tell from a pane that does not exist ([00f15bd](https://github.com/konono/panecom/commit/00f15bdd8ec3390f36c1092c94141fc6a857cd25))
+* refuse to register or tell from a pane that does not exist ([549c5e6](https://github.com/konono/panecom/commit/549c5e68ece457a75c773afd0e06131ee082454f))
+
 ## [3.0.1](https://github.com/konono/panecom/compare/v3.0.0...v3.0.1) (2026-11-18)
 
 
