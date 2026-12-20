@@ -179,6 +179,7 @@ Note that exit 0 confirms "the screen moved", not that the recipient understood 
 | `ZELLIJ_PANE_ID not set` / `TMUX_PANE not set` | pane ID unavailable | run inside a multiplexer terminal pane |
 | `role 'X' is not registered in namespace <path>` | target unregistered, or a different namespace | check that `<path>` in the message matches where the other side registered, and re-register from the same project |
 | `role 'X' points to stale pane` | the target's pane was closed | have them run `panecom register X` again (the registration itself is removed at this point) |
+| `this process reports pane 'P' ..., but session 'S' has no such pane` (`register` / `whoami` / `tell`) | the pane variable was inherited from another pane, e.g. an agent whose session moved to a background host still reports the pane it started in | start the program again from the pane you use, or prefix the command with the right pane (`ZELLIJ_PANE_ID=<n>` from `zellij action list-panes`, or `TMUX_PANE=%<n>`). `register` writes nothing in this case |
 
 ## Commands
 

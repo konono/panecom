@@ -378,6 +378,9 @@ func cmdRegister(role string) {
 	validateRole(role)
 	session, _ := requireSession()
 	paneID := requirePaneID()
+	if err := checkOwnPane(session, paneID); err != nil {
+		die(err.Error() + "\nNothing was registered: a role on that pane would be stale from the start.")
+	}
 	if err := registerPane(role, paneID, namespaceAnchor(), session); err != nil {
 		die(err.Error())
 	}
@@ -473,6 +476,11 @@ func cmdWhoami(roleOnly bool) {
 			if roleOnly {
 				fmt.Println(e.Name())
 				return
+			}
+			if session, err := mux.SessionName(); err == nil {
+				if err := checkOwnPane(session, paneID); err != nil {
+					die(fmt.Sprintf("registered as '%s', but %s", e.Name(), err.Error()))
+				}
 			}
 			fmt.Printf("role: %s\npane: %s\nnamespace: %s\n", e.Name(), paneID, namespaceLabel(nsDir))
 			return
@@ -1088,6 +1096,15 @@ func cmdTell(role, message string, verify bool, verifyTimeout float64) {
 	if fromRole == "" {
 		die("tell needs your own role: run 'panecom register <role>' first, or use 'panecom send' to type into a pane without naming a sender")
 	}
+	// A reply goes to the pane behind fromRole. If that pane is gone the
+	// recipient's answer is lost, so stop before inviting one.
+	if session, err := mux.SessionName(); err == nil {
+		if paneID, err := mux.CurrentPaneID(); err == nil {
+			if err := checkOwnPane(session, paneID); err != nil {
+				die(fmt.Sprintf("cannot tell as '%s': %s", fromRole, err.Error()))
+			}
+		}
+	}
 	paneID := resolveRoleForCommand(role)
 	// The header is its own line so that verifyFragment, which takes the last
 	// non-empty line, still samples the message rather than the header.
@@ -1116,6 +1133,46 @@ func cmdTell(role, message string, verify bool, verifyTimeout float64) {
 	if code != 0 {
 		sendFailure(role, screen, code, reason)
 	}
+}
+
+// checkOwnPane reports when the pane this process says it runs in does not
+// exist. The multiplexer's pane variable is inherited, so a process started in
+// one pane and later shown in another keeps reporting the first one: an agent
+// whose session moved to a long-lived background host is the usual case. Every
+// command identifies "this pane" from that variable, so registering under it
+// records a role that is stale from the start, and a reply sent to it is lost.
+// When the multiplexer cannot answer, nothing is known, so it does not object.
+func checkOwnPane(session, paneID string) error {
+	alive, err := mux.PaneExists(session, paneID)
+	if err != nil || alive {
+		return nil
+	}
+	return fmt.Errorf("this process reports pane '%s'%s, but session '%s' has no such pane.\n"+
+		"The variable was probably inherited from another pane (for example by an agent's background session host).\n"+
+		"Start the program again from the pane you are using%s.",
+		paneID, paneVarSource(), session, paneVarOverride())
+}
+
+// paneVarSource names the environment variable the pane ID came from.
+func paneVarSource() string {
+	switch mux.Kind() {
+	case "zellij":
+		return " (from ZELLIJ_PANE_ID)"
+	case "tmux":
+		return " (from TMUX_PANE)"
+	}
+	return ""
+}
+
+// paneVarOverride suggests pointing the variable at the right pane.
+func paneVarOverride() string {
+	switch mux.Kind() {
+	case "zellij":
+		return ", or run panecom with ZELLIJ_PANE_ID set to that pane's number (see 'zellij action list-panes')"
+	case "tmux":
+		return ", or run panecom with TMUX_PANE set to that pane's ID (see 'tmux list-panes -a')"
+	}
+	return ""
 }
 
 // ownRoleAndAnchor names the role this pane is registered as and the project
