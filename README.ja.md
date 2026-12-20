@@ -179,6 +179,7 @@ $ panecom tell reviewer "レビューをお願いします"
 | `ZELLIJ_PANE_ID not set` / `TMUX_PANE not set` | pane ID が取得できない | マルチプレクサの terminal pane 内で実行する |
 | `role 'X' is not registered in namespace <path>` | 相手が未登録 or 別 namespace | メッセージの `<path>` が相手の register 先と一致するか確認し、同じプロジェクトから register し直す |
 | `role 'X' points to stale pane` | 相手の pane が閉じられた | 相手側で再度 `panecom register X`（登録自体はこの時点で削除される） |
+| `this process reports pane 'P' ..., but session 'S' has no such pane`（`register` / `whoami` / `tell`） | pane の環境変数を別の pane から引き継いでいる。たとえばセッションがバックグラウンドのホストへ移ったエージェントは、起動した pane を報告し続ける | 使っている pane でプログラムを起動し直すか、正しい pane をコマンドの前に付ける（`zellij action list-panes` で調べた `ZELLIJ_PANE_ID=<番号>`、または `TMUX_PANE=%<番号>`）。この場合 `register` は何も書き込まない |
 
 ## コマンド一覧
 
