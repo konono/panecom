@@ -464,6 +464,8 @@ The state directory is chosen in this order:
 
 Because the search starts at the anchor rather than the cwd, a leftover `.panecom/` in a subdirectory can never shadow the project's real state directory.
 
+If a candidate on the way up cannot be examined — typically an agent's sandbox denying access to `~/.panecom` — panecom stops with an error instead of creating a new `<anchor>/.panecom/`. A new store there would be used by every pane of the project from then on, and all roles registered in the store it could not see would seem to disappear. Run the command outside the sandbox, or set `PANECOM_STATE_DIR`.
+
 ```
 .panecom.yaml            # shareable profile config (project root)
 .panecom/
@@ -475,12 +477,26 @@ Because the search starts at the anchor rather than the cwd, a leftover `.paneco
 │       ├── panes/
 │       ├── namespaces/
 │       └── .session
+├── events.log           # registration history (JSON Lines, generated)
+└── events.log.1         # the previous log, kept after rotation at 1 MiB
 ```
+
+#### Tracing a role that disappeared
+
+Every change to registrations is appended to `events.log` in the store that changed: `register`, `reassign` (a role moved to another pane), `drop-prev-role` (a pane registered under a new role lost its old one), `retire` (a role removed because its pane was gone, by `cleanup` or by a command that found the pane missing), `remove-session` (cleanup removed a dead session) and `store-created` (a new store started being used, which hides any store further up). Each line records who made the change — `pid`, `ppid`, `cwd`, `caller_pane` (the pane ID that process reported) and `args` — so a role removed by a sandboxed or background process with a different pane ID can be told apart from one removed by its own pane.
+
+```sh
+grep '"role":"dev3"' .panecom/events.log      # what happened to dev3
+grep store-created ~/.panecom/events.log .panecom/events.log
+```
+
+Set `PANECOM_NO_EVENT_LOG=1` to turn the log off.
 
 `sessions/` is runtime data. Add it to `.gitignore`:
 
 ```
 .panecom/sessions/
+.panecom/events.log*
 # leftovers from exec, removed in v3.0.0. Nothing creates these any more,
 # but existing data contains commands and their output
 .panecom/exec/

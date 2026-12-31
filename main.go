@@ -330,8 +330,14 @@ func paneStateOf(session, paneID string) paneState {
 // retireRole drops a role whose pane is gone, along with the pane's own
 // records. The mapping lives beside the namespace, which for a linked project
 // is the target's store rather than ours.
-func retireRole(nsDir, role, paneID string) {
+func retireRole(nsDir, role, paneID, reason string) {
 	panesDir := filepath.Join(filepath.Dir(filepath.Dir(nsDir)), "panes")
+	logEvent(storeOfNamespace(nsDir), event{
+		Event: evRetire, Role: role, Pane: paneID,
+		Session: readFileOrEmpty(filepath.Join(filepath.Dir(filepath.Dir(nsDir)), ".session")),
+		Anchor:  readFileOrEmpty(filepath.Join(nsDir, ".cwd")),
+		Reason:  reason,
+	})
 	_ = os.Remove(filepath.Join(nsDir, "roles", role))
 	_ = os.Remove(filepath.Join(panesDir, paneID))
 	_ = os.Remove(filepath.Join(panesDir, paneID+".bin"))
@@ -418,9 +424,17 @@ func registerPane(role, paneID, anchor, session string) error {
 	if !rolePattern.MatchString(role) {
 		return fmt.Errorf("invalid role name '%s' (must match [A-Za-z0-9][A-Za-z0-9._-]*)", role)
 	}
-	sRoot := sessionRootIn(stateRootFor(anchor), mux.Kind(), session)
+	store := stateRootFor(anchor)
+	sRoot := sessionRootIn(store, mux.Kind(), session)
 	anchorHash := hashString(anchor)
 	nsDir := namespaceDir(sRoot, anchor)
+
+	if _, err := os.Stat(store); os.IsNotExist(err) {
+		// A new store shadows any store further up for this project, which
+		// makes every role registered there vanish from here at once.
+		logEvent(store, event{Event: evStoreCreated, Session: session, Anchor: anchor,
+			Reason: "no existing store found above " + anchor})
+	}
 
 	if err := atomicWrite(filepath.Join(sRoot, ".session"), session); err != nil {
 		return fmt.Errorf("failed to write session state: %w", err)
@@ -434,8 +448,11 @@ func registerPane(role, paneID, anchor, session string) error {
 		entries, _ := os.ReadDir(filepath.Join(prevNsDir, "roles"))
 		for _, e := range entries {
 			content, _ := readFile(filepath.Join(prevNsDir, "roles", e.Name()))
-			if content == paneID {
+			if content == paneID && !(prevNsDir == nsDir && e.Name() == role) {
 				_ = os.Remove(filepath.Join(prevNsDir, "roles", e.Name()))
+				logEvent(store, event{Event: evDropPrevRole, Role: e.Name(), Pane: paneID, Session: session,
+					Anchor: readFileOrEmpty(filepath.Join(prevNsDir, ".cwd")),
+					Reason: "pane re-registered as '" + role + "'"})
 			}
 		}
 	}
@@ -444,6 +461,8 @@ func registerPane(role, paneID, anchor, session string) error {
 	if err == nil && oldPaneID != paneID {
 		_ = os.Remove(filepath.Join(sRoot, "panes", oldPaneID))
 		_ = os.Remove(filepath.Join(sRoot, "panes", oldPaneID+".bin"))
+		logEvent(store, event{Event: evReassign, Role: role, Pane: paneID, OldPane: oldPaneID,
+			Session: session, Anchor: anchor})
 	}
 
 	if err := atomicWrite(filepath.Join(nsDir, "roles", role), paneID); err != nil {
@@ -453,8 +472,15 @@ func registerPane(role, paneID, anchor, session string) error {
 		return fmt.Errorf("failed to write pane mapping: %w", err)
 	}
 
+	logEvent(store, event{Event: evRegister, Role: role, Pane: paneID, Session: session, Anchor: anchor})
 	_ = mux.RenamePane(paneID, fmt.Sprintf("panecom:%s", role))
 	return nil
+}
+
+// readFileOrEmpty is for log context, where a missing file is not an error.
+func readFileOrEmpty(path string) string {
+	s, _ := readFile(path)
+	return s
 }
 
 func cmdOpen(role string, direction string, binPath string) {
@@ -551,7 +577,7 @@ func resolveRoleForCommand(qualified string) string {
 		die(fmt.Sprintf("failed to check pane '%s': %s", targetPaneID, err.Error()))
 	}
 	if !exists {
-		retireRole(nsDir, role, targetPaneID)
+		retireRole(nsDir, role, targetPaneID, "pane not found by the multiplexer when resolving the role")
 		die(fmt.Sprintf("role '%s' points to stale pane '%s'", role, targetPaneID))
 	}
 
@@ -780,7 +806,7 @@ func cleanupNamespace(session, nsDir string, dryRun bool) (removed []roleEntry, 
 			unknown++
 		case paneDead:
 			if !dryRun {
-				retireRole(nsDir, e.Role, e.PaneID)
+				retireRole(nsDir, e.Role, e.PaneID, "cleanup: pane not found by the multiplexer")
 			}
 			removed = append(removed, e)
 		}
@@ -899,6 +925,8 @@ func cmdCleanup(all bool, dryRun bool) {
 				fmt.Fprintf(os.Stderr, "panecom: failed to remove session '%s': %s\n", s.name, err.Error())
 				continue
 			}
+			logEvent(stateRoot(), event{Event: evRemoveSession, Session: s.name,
+				Reason: "cleanup: session not reported as running by the multiplexer"})
 		}
 		fmt.Printf("  %s session %s\n", verb, s.name)
 	}
