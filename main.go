@@ -332,13 +332,15 @@ func paneStateOf(session, paneID string) paneState {
 // is the target's store rather than ours.
 func retireRole(nsDir, role, paneID, reason string) {
 	panesDir := filepath.Join(filepath.Dir(filepath.Dir(nsDir)), "panes")
-	logEvent(storeOfNamespace(nsDir), event{
-		Event: evRetire, Role: role, Pane: paneID,
-		Session: readFileOrEmpty(filepath.Join(filepath.Dir(filepath.Dir(nsDir)), ".session")),
-		Anchor:  readFileOrEmpty(filepath.Join(nsDir, ".cwd")),
-		Reason:  reason,
-	})
-	_ = os.Remove(filepath.Join(nsDir, "roles", role))
+	// Log only a removal that happened, so the history matches the store.
+	if os.Remove(filepath.Join(nsDir, "roles", role)) == nil {
+		logEvent(storeOfNamespace(nsDir), event{
+			Event: evRetire, Role: role, Pane: paneID,
+			Session: readFileOrEmpty(filepath.Join(filepath.Dir(filepath.Dir(nsDir)), ".session")),
+			Anchor:  readFileOrEmpty(filepath.Join(nsDir, ".cwd")),
+			Reason:  reason,
+		})
+	}
 	_ = os.Remove(filepath.Join(panesDir, paneID))
 	_ = os.Remove(filepath.Join(panesDir, paneID+".bin"))
 }
@@ -449,10 +451,11 @@ func registerPane(role, paneID, anchor, session string) error {
 		for _, e := range entries {
 			content, _ := readFile(filepath.Join(prevNsDir, "roles", e.Name()))
 			if content == paneID && !(prevNsDir == nsDir && e.Name() == role) {
-				_ = os.Remove(filepath.Join(prevNsDir, "roles", e.Name()))
-				logEvent(store, event{Event: evDropPrevRole, Role: e.Name(), Pane: paneID, Session: session,
-					Anchor: readFileOrEmpty(filepath.Join(prevNsDir, ".cwd")),
-					Reason: "pane re-registered as '" + role + "'"})
+				if os.Remove(filepath.Join(prevNsDir, "roles", e.Name())) == nil {
+					logEvent(store, event{Event: evDropPrevRole, Role: e.Name(), Pane: paneID, Session: session,
+						Anchor: readFileOrEmpty(filepath.Join(prevNsDir, ".cwd")),
+						Reason: "pane re-registered as '" + role + "'"})
+				}
 			}
 		}
 	}
@@ -461,18 +464,22 @@ func registerPane(role, paneID, anchor, session string) error {
 	if err == nil && oldPaneID != paneID {
 		_ = os.Remove(filepath.Join(sRoot, "panes", oldPaneID))
 		_ = os.Remove(filepath.Join(sRoot, "panes", oldPaneID+".bin"))
-		logEvent(store, event{Event: evReassign, Role: role, Pane: paneID, OldPane: oldPaneID,
-			Session: session, Anchor: anchor})
 	}
 
 	if err := atomicWrite(filepath.Join(nsDir, "roles", role), paneID); err != nil {
 		return fmt.Errorf("failed to write role: %w", err)
 	}
+	// The role file is the registration, so it is logged as soon as it has
+	// changed: a later failure must not leave a changed role unrecorded.
+	if err == nil && oldPaneID != paneID {
+		logEvent(store, event{Event: evReassign, Role: role, Pane: paneID, OldPane: oldPaneID,
+			Session: session, Anchor: anchor})
+	}
+	logEvent(store, event{Event: evRegister, Role: role, Pane: paneID, Session: session, Anchor: anchor})
 	if err := atomicWrite(filepath.Join(sRoot, "panes", paneID), anchorHash); err != nil {
 		return fmt.Errorf("failed to write pane mapping: %w", err)
 	}
 
-	logEvent(store, event{Event: evRegister, Role: role, Pane: paneID, Session: session, Anchor: anchor})
 	_ = mux.RenamePane(paneID, fmt.Sprintf("panecom:%s", role))
 	return nil
 }

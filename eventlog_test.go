@@ -145,3 +145,99 @@ func TestEventLogCanBeDisabled(t *testing.T) {
 		t.Errorf("log written although disabled: %v", err)
 	}
 }
+
+func hasEvent(es []event, name, role string) bool {
+	for _, e := range es {
+		if e.Event == name && e.Role == role {
+			return true
+		}
+	}
+	return false
+}
+
+func eventLogSetup(t *testing.T) (store, home string, f *fakeMux) {
+	t.Helper()
+	home = t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("PANECOM_NO_EVENT_LOG", "")
+	store = filepath.Join(home, "state")
+	t.Setenv("PANECOM_STATE_DIR", store)
+	f = &fakeMux{pane: "p1", dead: map[string]bool{}}
+	withFakeMux(t, f)
+	return store, home, f
+}
+
+func mkAnchor(t *testing.T, home, name string) string {
+	t.Helper()
+	dir := filepath.Join(home, name)
+	if err := os.MkdirAll(dir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	return resolvedPath(t, dir)
+}
+
+// The role file is the registration: once it has changed, a later failure in
+// the same register must not leave that change out of the log.
+func TestEventLogRecordsRoleChangeWhenPaneMappingFails(t *testing.T) {
+	store, home, f := eventLogSetup(t)
+	anchor := mkAnchor(t, home, "a")
+	sRoot := sessionRootIn(store, f.Kind(), "fake")
+	if err := os.MkdirAll(sRoot, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(sRoot, "panes"), nil, 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := registerPane("dev", "p1", anchor, "fake"); err == nil {
+		t.Fatal("register succeeded although the pane mapping cannot be written")
+	}
+	if got, _ := resolveRole(namespaceDir(sRoot, anchor), "dev"); got != "p1" {
+		t.Fatalf("role file = %q, want p1 (the case under test is a changed role)", got)
+	}
+	if !hasEvent(readEvents(t, store), evRegister, "dev") {
+		t.Error("the changed role was not logged")
+	}
+}
+
+// Removals are logged only when they happened, so the log never claims a role
+// left the store while its file is still there.
+func TestEventLogSkipsRemovalsThatFailed(t *testing.T) {
+	store, home, f := eventLogSetup(t)
+	a := mkAnchor(t, home, "a")
+	b := mkAnchor(t, home, "b")
+	sRoot := sessionRootIn(store, f.Kind(), "fake")
+	if err := registerPane("old", "p1", a, "fake"); err != nil {
+		t.Fatal(err)
+	}
+	if err := registerPane("gone", "p2", a, "fake"); err != nil {
+		t.Fatal(err)
+	}
+	rolesA := filepath.Join(namespaceDir(sRoot, a), "roles")
+	if err := os.Chmod(rolesA, 0555); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(rolesA, 0755) })
+
+	// p1 moves to another project; its old role cannot be removed.
+	if err := registerPane("new", "p1", b, "fake"); err != nil {
+		t.Fatal(err)
+	}
+	retireRole(namespaceDir(sRoot, a), "gone", "p2", "test")
+
+	es := readEvents(t, store)
+	if hasEvent(es, evDropPrevRole, "old") {
+		t.Error("drop-prev-role logged although the role file is still there")
+	}
+	if hasEvent(es, evRetire, "gone") {
+		t.Error("retire logged although the role file is still there")
+	}
+	for _, r := range []string{"old", "gone"} {
+		if _, err := os.Stat(filepath.Join(rolesA, r)); err != nil {
+			t.Fatalf("role %s was removed, so the test did not exercise a failed removal: %v", r, err)
+		}
+	}
+	if !hasEvent(es, evRegister, "new") {
+		t.Error("the successful register was not logged")
+	}
+}
