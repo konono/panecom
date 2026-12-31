@@ -1266,6 +1266,52 @@ func TestStateRootWalkUp(t *testing.T) {
 	}
 }
 
+// A store above the project that cannot be examined (a sandbox denies the
+// stat) must not be taken for a missing one: falling back to a new store in
+// the project hides every role registered in the store that was not seen.
+func TestStateRootRefusesUncheckableAncestor(t *testing.T) {
+	t.Setenv("PANECOM_STATE_DIR", "")
+	dir := t.TempDir()
+	// A self-referencing symlink makes stat fail with ELOOP, which stands in
+	// for the EPERM a sandbox returns: an error that is not "does not exist".
+	if err := os.Symlink(".panecom", filepath.Join(dir, ".panecom")); err != nil {
+		t.Fatal(err)
+	}
+	project := filepath.Join(dir, "project")
+	if err := os.MkdirAll(project, 0755); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := findStateRoot(project); err == nil {
+		t.Fatal("findStateRoot succeeded although an ancestor store could not be checked")
+	}
+	msg := captureDie(t, func() { stateRootFor(project) })
+	if !strings.Contains(msg, "cannot check for a state store") {
+		t.Errorf("stateRootFor did not refuse, got %q", msg)
+	}
+	if _, err := os.Stat(filepath.Join(project, ".panecom")); !os.IsNotExist(err) {
+		t.Errorf("a store was created in the project: %v", err)
+	}
+}
+
+// A store in the project itself is found before an uncheckable ancestor is
+// reached, so a project that already has its own store keeps working.
+func TestStateRootPrefersOwnStoreOverUncheckableAncestor(t *testing.T) {
+	t.Setenv("PANECOM_STATE_DIR", "")
+	dir := t.TempDir()
+	if err := os.Symlink(".panecom", filepath.Join(dir, ".panecom")); err != nil {
+		t.Fatal(err)
+	}
+	own := filepath.Join(dir, "project", ".panecom")
+	if err := os.MkdirAll(own, 0755); err != nil {
+		t.Fatal(err)
+	}
+	got, err := findStateRoot(filepath.Join(dir, "project"))
+	if err != nil || got != own {
+		t.Errorf("findStateRoot = %q, %v; want %q", got, err, own)
+	}
+}
+
 func TestResolveRoleRoundTrip(t *testing.T) {
 	dir := t.TempDir()
 	rolesDir := filepath.Join(dir, "roles")

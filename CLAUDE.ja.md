@@ -17,6 +17,7 @@ gofmt -w main.go main_test.go
 `.panecom/` 配下の構造:
 
 - `sessions/` — role ↔ pane のマッピング（**消さない**）
+- `events.log` — 登録変更の追記専用履歴（誰がどの role を登録・付け替え・削除したか）。role が消えたときはまずこれを読む
 - プロファイル設定はプロジェクトルートの `.panecom.yaml`（旧 `.panecom/config.yaml` も読み取り可能）
 
 v3.0.0 で `exec` コマンドを削除したため、`exec/` と `exec.lock/` は作られなくなった。古い環境に残っていれば消してよい。

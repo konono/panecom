@@ -17,6 +17,7 @@ gofmt -w main.go main_test.go
 Layout under `.panecom/`:
 
 - `sessions/` — the role ↔ pane mapping (**do not delete**)
+- `events.log` — append-only history of registration changes (who registered, reassigned or retired which role). Read it first when a role disappears
 - Profile configuration lives in `.panecom.yaml` at the project root (the legacy `.panecom/config.yaml` is still read)
 
 v3.0.0 removed the `exec` command, so `exec/` and `exec.lock/` are no longer created. Delete them if an older environment still has them.

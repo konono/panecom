@@ -464,6 +464,8 @@ profiles:
 
 探索を cwd ではなく anchor から始めるため、サブディレクトリに残った `.panecom/` がプロジェクト本来の状態ディレクトリを隠すことはありません。
 
+遡る途中の候補を確認できない場合（典型的にはエージェントのサンドボックスが `~/.panecom` へのアクセスを拒否した場合）、panecom は `<anchor>/.panecom/` を新規作成せずにエラーで止まります。そこに新しい store を作ると以後プロジェクトの全 pane がそちらを使い、確認できなかった store に登録されていた role がすべて消えたように見えるためです。サンドボックス外で実行するか、`PANECOM_STATE_DIR` を設定してください。
+
 ```
 .panecom.yaml            # 共有できるプロファイル設定（プロジェクトルート）
 .panecom/
@@ -475,12 +477,26 @@ profiles:
 │       ├── panes/
 │       ├── namespaces/
 │       └── .session
+├── events.log           # 登録履歴（JSON Lines、自動生成）
+└── events.log.1         # 1 MiB でローテートした直前のログ
 ```
+
+#### 消えた role を追跡する
+
+登録に対する変更はすべて、変更された store の `events.log` に追記されます: `register`、`reassign`（role が別の pane に移った）、`drop-prev-role`（pane が新しい role で登録され、以前の role が外れた）、`retire`（pane が無くなったため role を削除。`cleanup` または pane が見つからなかったコマンドによる）、`remove-session`（cleanup が終了済みセッションを削除）、`store-created`（新しい store が使われ始めた。上位の store は見えなくなる）。各行には変更した側の情報 — `pid`、`ppid`、`cwd`、`caller_pane`（そのプロセスが報告した pane ID）、`args` — が残るので、別の pane ID を持つサンドボックス内・バックグラウンドのプロセスが消したのか、その pane 自身が消したのかを見分けられます。
+
+```sh
+grep '"role":"dev3"' .panecom/events.log      # dev3 に何が起きたか
+grep store-created ~/.panecom/events.log .panecom/events.log
+```
+
+`PANECOM_NO_EVENT_LOG=1` でログを無効にできます。
 
 `sessions/` はランタイムデータです。`.gitignore` に追加してください:
 
 ```
 .panecom/sessions/
+.panecom/events.log*
 # v3.0.0 より前の exec の残骸。新規には作られないが、
 # 既存データにはコマンドとその出力が含まれる
 .panecom/exec/
