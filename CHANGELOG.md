@@ -1,5 +1,22 @@
 # Changelog
 
+## [3.1.0](https://github.com/konono/panecom/compare/v3.0.1...v3.1.0) (2026-12-31)
+
+
+### Features
+
+* log every registration change to events.log ([d6e37b3](https://github.com/konono/panecom/commit/d6e37b3ca767cb999f4faaf429bc848d4598e94a))
+
+
+### Bug Fixes
+
+* drop the trailing period from the missing-pane error (ST1005) ([995d188](https://github.com/konono/panecom/commit/995d18808c76103435bbdf88a84678e558632e3e))
+* keep registrations visible when an ancestor store cannot be checked, and log registration changes ([b79c262](https://github.com/konono/panecom/commit/b79c262de87e37b56121f4c5209e5e03176659f8))
+* log registration changes only when they happen ([509d347](https://github.com/konono/panecom/commit/509d347290c77e9dbedc59a9cf59ec8b9177d118))
+* refuse to pick a state store when an ancestor cannot be checked ([18c81c7](https://github.com/konono/panecom/commit/18c81c7c37e25589a9337509106947ba5b780619))
+* refuse to register or tell from a pane that does not exist ([00f15bd](https://github.com/konono/panecom/commit/00f15bdd8ec3390f36c1092c94141fc6a857cd25))
+* refuse to register or tell from a pane that does not exist ([549c5e6](https://github.com/konono/panecom/commit/549c5e68ece457a75c773afd0e06131ee082454f))
+
 ## [3.0.1](https://github.com/konono/panecom/compare/v3.0.0...v3.0.1) (2026-11-18)
 
 
