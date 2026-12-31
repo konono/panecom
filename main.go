@@ -450,7 +450,10 @@ func registerPane(role, paneID, anchor, session string) error {
 		entries, _ := os.ReadDir(filepath.Join(prevNsDir, "roles"))
 		for _, e := range entries {
 			content, _ := readFile(filepath.Join(prevNsDir, "roles", e.Name()))
-			if content == paneID && !(prevNsDir == nsDir && e.Name() == role) {
+			// The role being registered again is rewritten below, so only
+			// a different role held by this pane is dropped.
+			sameRole := prevNsDir == nsDir && e.Name() == role
+			if content == paneID && !sameRole {
 				if os.Remove(filepath.Join(prevNsDir, "roles", e.Name())) == nil {
 					logEvent(store, event{Event: evDropPrevRole, Role: e.Name(), Pane: paneID, Session: session,
 						Anchor: readFileOrEmpty(filepath.Join(prevNsDir, ".cwd")),
