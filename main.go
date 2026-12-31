@@ -2,6 +2,7 @@ package main
 
 import (
 	"crypto/sha256"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -11,6 +12,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/konono/panecom/update"
@@ -47,13 +49,35 @@ func stateRoot() string {
 // namespace, so honouring it only for the local project would send a link
 // looking into a store nobody writes to.
 func stateRootFor(anchor string) string {
+	store, err := findStateRoot(anchor)
+	if err != nil {
+		die(err.Error())
+	}
+	return store
+}
+
+// findStateRoot is the checked form of stateRootFor. A candidate that cannot
+// be examined is an error rather than a miss: a sandboxed agent that may not
+// look outside its project would otherwise conclude there is no store above
+// it, create one in the project, and from then on every pane of the project
+// would use that new store, leaving all existing registrations behind in the
+// one it could not see.
+func findStateRoot(anchor string) (string, error) {
 	if dir := os.Getenv("PANECOM_STATE_DIR"); dir != "" {
-		return dir
+		return dir, nil
 	}
 	for dir := anchor; ; {
 		candidate := filepath.Join(dir, ".panecom")
-		if info, err := os.Stat(candidate); err == nil && info.IsDir() {
-			return candidate
+		info, err := os.Stat(candidate)
+		switch {
+		case err == nil && info.IsDir():
+			return candidate, nil
+		case err != nil && !os.IsNotExist(err) && !errors.Is(err, syscall.ENOTDIR):
+			return "", fmt.Errorf("cannot check for a state store at %s: %v\n"+
+				"panecom will not pick a store without knowing whether that one exists, "+
+				"because choosing a different store hides every role registered in it.\n"+
+				"Run panecom outside the sandbox, or set PANECOM_STATE_DIR to the store to use",
+				candidate, err)
 		}
 		parent := filepath.Dir(dir)
 		if parent == dir {
@@ -61,7 +85,7 @@ func stateRootFor(anchor string) string {
 		}
 		dir = parent
 	}
-	return filepath.Join(anchor, ".panecom")
+	return filepath.Join(anchor, ".panecom"), nil
 }
 
 func sessionRoot(muxKind, sessionName string) string {
